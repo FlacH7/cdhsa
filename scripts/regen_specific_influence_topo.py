@@ -118,6 +118,8 @@ def plot_specific_topoplots(
     title: str = "Channel influence \u2014 condition-specific modes (D)",
     top_k: int | None = None,
     dpi: int = 150,
+    labels=None,
+    vmax: float | None = None,
 ) -> tuple:
     """Topoplots de la influencia canal->modo especifico (estilo A6 topo).
 
@@ -136,11 +138,19 @@ def plot_specific_topoplots(
         raise ValueError(f"weights debe ser (n_ch, n_modes); vino {weights.shape}")
     n_ch, n_modes = weights.shape
 
+    labels = list(labels) if labels is not None else None
+    if labels is not None and len(labels) != n_modes:
+        raise ValueError(
+            f"{len(labels)} etiquetas != {n_modes} modos en weights."
+        )
+
     if top_k is not None and top_k > 0 and top_k < n_modes:
         weights = weights[:, :top_k]
         n_modes = top_k
         if lambdas is not None:
             lambdas = list(lambdas)[:n_modes]
+        if labels is not None:
+            labels = labels[:n_modes]
 
     lambdas = list(lambdas) if lambdas is not None else None
     if lambdas is not None and len(lambdas) != n_modes:
@@ -153,18 +163,24 @@ def plot_specific_topoplots(
               f"(excluidos del topoplot): {dropped}")
     W = weights[kept, :]
 
-    labels = []
-    for j in range(n_modes):
-        if lambdas is not None:
-            labels.append(f"SM{j} (\u03bb={_fmt_lambda(lambdas[j])})")
-        else:
-            labels.append(f"SM{j}")
+    if labels is None:
+        labels = [f"SM{j}" for j in range(n_modes)]
+    if lambdas is not None:
+        labels = [
+            f"{label} (\u03bb={_fmt_lambda(lambdas[j])})"
+            for j, label in enumerate(labels)
+        ]
 
     fig, axes = plt.subplots(1, n_modes, figsize=(3.4 * n_modes, 3.8),
                              squeeze=False)
-    vmax = float(np.max(np.abs(W)))
-    if vmax <= 0:
-        vmax = 1.0
+    if vmax is None:
+        vmax = float(np.max(np.abs(W)))
+        if vmax <= 0:
+            vmax = 1.0
+    else:
+        vmax = float(vmax)
+        if not np.isfinite(vmax) or vmax <= 0:
+            raise ValueError(f"vmax debe ser finito y positivo; vino {vmax}")
     for j in range(n_modes):
         ax = axes[0, j]
         im, _ = mne.viz.plot_topomap(
