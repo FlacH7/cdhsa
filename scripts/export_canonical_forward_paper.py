@@ -407,9 +407,13 @@ def build_report(closure: dict, figure_metrics: dict, session_label: str) -> str
 
 def plot_subject_condition_grid(
     selected: dict, png_path: Path, pdf_path: Path,
-    montage: str, dpi: int, session_label: str,
+    montage: str, dpi: int, session_label: str, topo_res: int = 256,
 ) -> list[str]:
-    """Figura S x 2 con k topomaps por celda y escala común [-1, 1]."""
+    """Figura S x 2 con interpolación cúbica y escala común [-1, 1].
+
+    ``topo_res`` controla solamente la malla de renderizado de MNE; no altera
+    los patrones. Una malla fina evita el aspecto pixelado al ampliar los mapas.
+    """
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -443,6 +447,7 @@ def plot_subject_condition_grid(
                 mne.viz.plot_topomap(
                     patterns[s, c, kept, j], pos, axes=ax, show=False,
                     cmap="RdBu_r", vlim=(-1.0, 1.0), contours=0, sensors=True,
+                    image_interp="cubic", extrapolate="head", res=topo_res,
                 )
                 ax.set_title(label, fontsize=8, pad=1)
     fig.suptitle(
@@ -488,8 +493,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--session-label", default="session2")
     parser.add_argument("--montage", default="standard_1020")
     parser.add_argument("--dpi", type=int, default=220)
+    parser.add_argument(
+        "--topo-res", type=int, default=256,
+        help="Resolución de cada malla topográfica; solo afecta al dibujo.",
+    )
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args(argv)
+    if args.topo_res < 64:
+        return _fail("--topo-res debe ser al menos 64.")
     started = time.time()
 
     forward_dir = Path(args.forward_dir).expanduser().resolve()
@@ -545,7 +556,7 @@ def main(argv: list[str] | None = None) -> int:
         dropped = plot_subject_condition_grid(
             selected, out_dir / "patrones_forward_20x2.png",
             out_dir / "patrones_forward_20x2.pdf",
-            args.montage, args.dpi, args.session_label,
+            args.montage, args.dpi, args.session_label, topo_res=args.topo_res,
         )
     except (ImportError, RuntimeError, ValueError) as exc:
         return _fail(f"No se pudo generar la figura: {exc}")
@@ -554,6 +565,9 @@ def main(argv: list[str] | None = None) -> int:
         "session_label": args.session_label,
         "input_forward": str(forward_path), "input_closure": str(closure_path),
         "output_dir": str(out_dir), "n_modes": args.n_modes,
+        "topomap_rendering": {
+            "image_interp": "cubic", "extrapolate": "head", "res": args.topo_res,
+        },
         "dropped_channels_without_montage_position": dropped,
         "artifacts": [
             "resultados_para_paper.tex", "patrones_forward_20x2.png",
