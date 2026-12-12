@@ -95,3 +95,4 @@ torch
 pydiffmap
 pytest
 pandas
+reportlab==4.4.3
