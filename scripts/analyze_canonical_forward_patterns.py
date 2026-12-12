@@ -69,7 +69,7 @@ def _fail(message: str) -> int:
 
 def _safe_corr(a: np.ndarray, b: np.ndarray) -> float:
     a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
-    if a.std() == 0.0 or b.std() == 0.0:
+    if a.std() <= np.finfo(float).eps or b.std() <= np.finfo(float).eps:
         return float("nan")
     return float(np.corrcoef(a, b)[0, 1])
 
@@ -167,6 +167,7 @@ def fit_forward_model(
     ]
     total = _sum_moments(blocks)
     cv_mse = np.zeros(len(alphas), dtype=float)
+    cv_baseline = 0.0
     for v in blocks:
         train = _sum_moments([b for b in blocks if b is not v])
         mx, my, _, Btr, Ctr = _centered_moments(train)
@@ -174,6 +175,7 @@ def fit_forward_model(
         if np.any(sd <= np.finfo(float).eps):
             raise ValueError("Un modo tiene varianza nula en un fold de entrenamiento.")
         xxv, Bv, Cv = _validation_moments(v, mx, my)
+        cv_baseline += int(v["n"]) * float(np.mean(xxv))
         Ctr = Ctr / np.outer(sd, sd)
         Btr = Btr / sd[None, :]
         Cv = Cv / np.outer(sd, sd)
@@ -182,6 +184,7 @@ def fit_forward_model(
             A = _ridge_from_moments(Btr, Ctr, float(alpha))
             cv_mse[j] += int(v["n"]) * _mean_mse(A, xxv, Bv, Cv)
     cv_mse /= n
+    cv_baseline /= n
     best = int(np.argmin(cv_mse))
     alpha = float(alphas[best])
 
@@ -193,11 +196,12 @@ def fit_forward_model(
     C = C / np.outer(sd, sd)
     A = _ridge_from_moments(B, C, alpha)
     baseline = float(np.mean(xx))
-    cv_r2 = 1.0 - float(cv_mse[best]) / max(baseline, np.finfo(float).tiny)
+    cv_r2 = 1.0 - float(cv_mse[best]) / max(cv_baseline, np.finfo(float).tiny)
     return {
         "patterns": A,
         "alpha": alpha,
         "cv_mse": float(cv_mse[best]),
+        "cv_baseline": float(cv_baseline),
         "cv_r2": cv_r2,
         "in_sample_r2": 1.0 - _mean_mse(A, xx, B, C) / max(
             baseline, np.finfo(float).tiny
@@ -254,7 +258,7 @@ def task_topography_correlations(weights: np.ndarray) -> dict:
     }
 
 
-def _mean_abs_corr(A: np.ndarray, B: np.ndarray) -> list[float]:
+def _mean_abs_corr(A: np.ndarray, B: np.ndarray) -> dict:
     S, C, _, k = A.shape
     out = np.full((S, C, k), np.nan)
     for s in range(S):
@@ -364,12 +368,16 @@ def main(argv: list[str] | None = None) -> int:
     full_alpha = np.full((S, C), np.nan)
     full_cv_r2 = np.full((S, C), np.nan)
     full_insample_r2 = np.full((S, C), np.nan)
+    full_mode_sd = np.full((S, C, r0 + max_specific), np.nan)
     records = []
 
     loso_weights = np.full_like(full_weights, np.nan) if args.loso_specific else None
     loso_selected_raw = np.full_like(full_weights, np.nan) if args.loso_specific else None
     loso_alpha = np.full((S, C), np.nan) if args.loso_specific else None
     loso_cv_r2 = np.full((S, C), np.nan) if args.loso_specific else None
+    loso_mode_sd = (
+        np.full((S, C, r0 + max_specific), np.nan) if args.loso_specific else None
+    )
     loso_Q = np.full(S, np.nan) if args.loso_specific else None
     loso_principal_cosines = (
         np.full((S, C, k), np.nan) if args.loso_specific else None
@@ -447,6 +455,7 @@ def main(argv: list[str] | None = None) -> int:
                     full_alpha[s - 1, c] = fit["alpha"]
                     full_cv_r2[s - 1, c] = fit["cv_r2"]
                     full_insample_r2[s - 1, c] = fit["in_sample_r2"]
+                    full_mode_sd[s - 1, c] = fit["mode_sd"]
                     cell_dir = out_dir / f"ss{s:02d}" / tasks[c]
                     cell_dir.mkdir(parents=True, exist_ok=True)
                     payload = {
@@ -462,7 +471,8 @@ def main(argv: list[str] | None = None) -> int:
                         selected_patterns_per_sd=A[:, selected_columns],
                         selected_patterns_maxabs=normalize_columns(A[:, selected_columns]),
                         ridge_alpha=fit["alpha"], cv_r2=fit["cv_r2"],
-                        in_sample_r2=fit["in_sample_r2"],
+                        in_sample_r2=fit["in_sample_r2"], mode_sd=fit["mode_sd"],
+                        cv_baseline=fit["cv_baseline"],
                         cv_mse_by_alpha=fit["cv_mse_by_alpha"], alphas=fit["alphas"],
                         **payload,
                     )
@@ -489,6 +499,7 @@ def main(argv: list[str] | None = None) -> int:
                         loso_weights[s - 1, c] = normalize_columns(Af)
                         loso_alpha[s - 1, c] = fold_fit["alpha"]
                         loso_cv_r2[s - 1, c] = fold_fit["cv_r2"]
+                        loso_mode_sd[s - 1, c] = fold_fit["mode_sd"]
                         loso_records.append({
                             "subject": s, "task": tasks[c],
                             "ridge_alpha": fold_fit["alpha"], "cv_r2": fold_fit["cv_r2"],
@@ -515,7 +526,7 @@ def main(argv: list[str] | None = None) -> int:
         selected_patterns_per_sd=selected_raw,
         all_activation_patterns_per_sd=full_all_patterns[selected],
         ridge_alpha=full_alpha[selected], cv_r2=full_cv_r2[selected],
-        in_sample_r2=full_insample_r2[selected],
+        in_sample_r2=full_insample_r2[selected], mode_sd=full_mode_sd[selected],
         subjects=np.asarray(subjects), tasks=np.asarray(tasks),
         ch_names=np.asarray(ch_names), latent_dim_labels=np.asarray(labels),
         mode_labels=np.asarray(mode_labels),
@@ -553,6 +564,10 @@ def main(argv: list[str] | None = None) -> int:
             "coefficient_units": "channel units per one SD of latent mode",
             "normalization_for_topography": "maxabs per mode",
             "ridge_selection": "contiguous temporal blocks; train-only centering/scaling",
+            "channel_alignment": (
+                "Centered segment with offset floor((n_channel-n_latent)/2), "
+                "matching the pairwise influence metric."
+            ),
             "scope": (
                 "Patterns conditional on the modeled common+specific latent set; "
                 "not a biophysical source-localization solution."
@@ -604,6 +619,7 @@ def main(argv: list[str] | None = None) -> int:
             selected_patterns_maxabs=selected_loso,
             selected_patterns_per_sd=loso_selected_raw[selected],
             ridge_alpha=loso_alpha[selected], cv_r2=loso_cv_r2[selected],
+            mode_sd=loso_mode_sd[selected],
             Q_selected_without_subject=loso_Q[selected],
             selected_subspace_principal_cosines=principal,
             full_vs_loso_pattern_correlation=np.asarray(
@@ -646,7 +662,8 @@ una desviación estándar del modo. Ridge se selecciona con {args.cv_blocks}
 bloques temporales; medias y escalas se estiman en el entrenamiento.
 
 CSD1/CSD2 son las columnas seleccionadas del ajuste conjunto. Los topoplots
-usan normalización maxabs por modo; los NPZ conservan también las escalas.
+usan normalización maxabs por modo; los NPZ conservan también las escalas y
+mode_sd permite recuperar coeficientes por unidad latente original (A/mode_sd).
 
 No se repitió preprocesado, Hankel, A6, Step D ni validación de tarea.
 Los patrones del ajuste completo son descriptivos y no sustituyen la
