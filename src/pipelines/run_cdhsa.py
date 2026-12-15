@@ -1328,14 +1328,17 @@ def _resolve_out_dir(args: argparse.Namespace) -> Path:
 
     if args.super_subject_id is not None:
         ss_label = f"SS{args.super_subject_id}"
+        subs = ""
     else:
         ss_label = f"nSS{args.n_super_subjects}"
+        a = args.subject_start_offset
+        subs = f"/subjects_{a}_to_{a + args.total_subjects - 1}"
 
     rtag = _rank_tag(args.rank_method, args.fixed_rank,
                      args.var_explained, args.var_max_rank)
 
     out_dir = Path(
-        f"{base}/cdhsa/{args.session}"
+        f"{base}/cdhsa/{args.session}{subs}"
         f"/{ss_label}_L{args.L}"
         f"_{rtag}_a6n{args.a6_n_null}_bcn{args.bc_n_perm}"
         f"/{args.l_freq}-{args.h_freq}Hz"

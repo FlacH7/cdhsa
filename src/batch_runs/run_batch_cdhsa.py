@@ -1076,15 +1076,20 @@ class CDHSABatchRunner:
         # checkpoint de la otra).
         _ts = _task_shuffle_seed(job.get("ss_cfg"))
         ts_tok = f"|ts{_ts}" if _ts is not None else ""
+        # [SUBSET] token de subset de sujetos: el mismo job con otro
+        # offset son corridas DISTINTAS (nunca re-usar el checkpoint
+        # de la otra). Vacio con offset=1: claves historicas intactas.
+        _so = job.get("subject_start_offset", 1)
+        so_tok = "" if _so == 1 else f"|so{_so}"
         if job.get("mode") == "multi_ss":
             return (f"multiss_{job['n_super_subjects']}|{job['session']}|"
                     f"{tasks_str}|{job['t_start']}|{job['t_end']}|"
-                    f"L{cdhsa.get('L', '?')}|{rtag}|{mc}|{tb}|{bm}{ts_tok}")
+                    f"L{cdhsa.get('L', '?')}|{rtag}|{mc}|{tb}|{bm}{so_tok}{ts_tok}")
         else:
             sid = job["super_subject_id"]
             return (f"ss{sid:02d}|{job['session']}|{tasks_str}|"
                     f"{job['t_start']}|{job['t_end']}|"
-                    f"L{cdhsa.get('L', '?')}|{rtag}|{mc}|{tb}|{bm}{ts_tok}")
+                    f"L{cdhsa.get('L', '?')}|{rtag}|{mc}|{tb}|{bm}{so_tok}{ts_tok}")
 
     # ------------------------------------------------------------------
     # CSV log
@@ -1360,13 +1365,16 @@ class CDHSABatchRunner:
         if job.get("mode") == "multi_ss":
             n_ss = job["n_super_subjects"]
             ss_label = f"nSS{n_ss}"
+            a = job.get("subject_start_offset", 1)
+            subs = f"/subjects_{a}_to_{a + job['total_subjects'] - 1}"
         else:
             ss_label = f"SS{job['super_subject_id']}"
+            subs = ""
 
         rtag = self._rank_tag(cdhsa)
 
         out_dir = Path(
-            f"{self.output_dir}/cdhsa/{job['session']}"
+            f"{self.output_dir}/cdhsa/{job['session']}{subs}"
             f"/{ss_label}_L{L}"
             f"_{rtag}_a6n{a6n}_bcn{bcn}"
             f"/{l_freq}-{h_freq}Hz"

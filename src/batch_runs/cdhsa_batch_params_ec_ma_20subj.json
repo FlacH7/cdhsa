@@ -7,7 +7,7 @@
   "super_subjects": {
     "n_super_subjects": 20,
     "subjects_per_super_subject": 1,
-    "subject_start_offset": 1,
+    "subject_start_offset": 21,
     "total_subjects": 20
   },
 
