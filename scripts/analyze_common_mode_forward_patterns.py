@@ -310,8 +310,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="canonical_specific_directions.npz del paso 1; "
                              "si se pasa, su W0 se usa tal cual.")
     parser.add_argument("--r0", type=int, default=6,
-                        help="r0 para el fallback R__W y verificación "
-                             "(default: 6).")
+                        help="Solo delimita el fallback R__W[:, :r0] cuando "
+                             "no hay A6__W0; el r0 real es siempre el del "
+                             "W0 cargado (default: 6).")
     parser.add_argument("--session-label", default="session1")
     parser.add_argument("--subjects", default=None,
                         help="Subconjunto 1-based separado por comas; default: todos.")
@@ -373,8 +374,10 @@ def main(argv: list[str] | None = None) -> int:
         return _fail(str(exc))
     W0 = check_orthonormal(np.asarray(W0, dtype=np.float64))
     r0 = int(W0.shape[1])
-    if args.r0 and r0 != args.r0:
-        return _fail(f"r0 cargado ({r0}) != --r0 ({args.r0}).")
+    if r0 != args.r0:
+        print(f"[INFO] r0 real del subespacio cargado = {r0} (W0 {W0.shape}); "
+              "se dibujan esos modos tal cual, igual que el run_batch "
+              "(top_k efectivo = min(top_k, r0)).")
     if lambda0 is not None and len(lambda0) >= r0:
         lambda0 = np.asarray(lambda0[:r0], dtype=float)
     else:
